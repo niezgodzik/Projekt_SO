@@ -1,0 +1,7 @@
+dyrektor
+biletomat
+pracownik
+klient
+*.o
+*.txt
+.vscode/
