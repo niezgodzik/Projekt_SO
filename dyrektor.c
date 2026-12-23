@@ -97,5 +97,11 @@ int main(int argc, char *argv[])
     printf("Dyrektor: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d\n",
            par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
 
+    utworz_semafory(par.N);
+    printf("Dyrektor: semafory utworzone\n");
+
+    usun_semafory();
+    printf("Dyrektor: semafory usuniete\n");
+
     return 0;
 }
