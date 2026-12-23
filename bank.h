@@ -13,4 +13,14 @@ struct parametry {
     int Tk;     // godzina zamkniecia banku
 };
 
+struct stan_banku {
+    struct parametry par;
+    int zostalo_DKB;            // ile osob moze jeszcze przyjac DKB
+    int zostalo_DKZ;
+    int zostalo_EKH;
+    int w_budynku;
+    int kolejka_automatu[2];    // liczba osob w kolejce do automatu
+    int automat_czynny[2];
+};
+
 #endif

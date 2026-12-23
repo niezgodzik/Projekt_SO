@@ -88,9 +88,23 @@ void wczytaj_parametry(int argc, char *argv[], struct parametry *p)
     }
 }
 
+void ustaw_stan_poczatkowy(struct stan_banku *bank, struct parametry par)
+{
+    bank->par = par;
+    bank->zostalo_DKB = par.L1;
+    bank->zostalo_DKZ = par.L2;
+    bank->zostalo_EKH = par.L3;
+    bank->w_budynku = 0;
+    bank->kolejka_automatu[0] = 0;
+    bank->kolejka_automatu[1] = 0;
+    bank->automat_czynny[0] = 1;
+    bank->automat_czynny[1] = 0;
+}
+
 int main(int argc, char *argv[])
 {
     struct parametry par;
+    struct stan_banku *bank;
 
     wczytaj_parametry(argc, argv, &par);
 
@@ -98,10 +112,13 @@ int main(int argc, char *argv[])
            par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
 
     utworz_semafory(par.N);
-    printf("Dyrektor: semafory utworzone\n");
+    bank = utworz_pamiec();
+    ustaw_stan_poczatkowy(bank, par);
+    printf("Dyrektor: semafory i pamiec dzielona utworzone\n");
 
+    usun_pamiec(bank);
     usun_semafory();
-    printf("Dyrektor: semafory usuniete\n");
+    printf("Dyrektor: semafory i pamiec dzielona usuniete\n");
 
     return 0;
 }
