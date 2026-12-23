@@ -23,4 +23,11 @@ struct stan_banku {
     int automat_czynny[2];
 };
 
+struct komunikat {
+    long mtype;
+    int pid_klienta;
+    int stanowisko;
+    int nr_biletu;
+};
+
 #endif

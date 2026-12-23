@@ -114,11 +114,13 @@ int main(int argc, char *argv[])
     utworz_semafory(par.N);
     bank = utworz_pamiec();
     ustaw_stan_poczatkowy(bank, par);
-    printf("Dyrektor: semafory i pamiec dzielona utworzone\n");
+    utworz_kolejki();
+    printf("Dyrektor: struktury IPC utworzone\n");
 
+    usun_kolejki();
     usun_pamiec(bank);
     usun_semafory();
-    printf("Dyrektor: semafory i pamiec dzielona usuniete\n");
+    printf("Dyrektor: struktury IPC usuniete\n");
 
     return 0;
 }

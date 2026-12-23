@@ -6,12 +6,16 @@
 #include <sys/ipc.h>
 #include <sys/sem.h>
 #include <sys/shm.h>
+#include <sys/msg.h>
 
 #include "ipc.h"
 #include "bledy.h"
 
+#define ROZMIAR_KOMUNIKATU (sizeof(struct komunikat) - sizeof(long))
+
 int semid;
 int shmid;
+int msgid[ILE_KOLEJEK];
 
 void utworz_semafory(int N)
 {
@@ -90,4 +94,46 @@ void usun_pamiec(struct stan_banku *bank)
         blad_systemowy("shmdt");
     if (shmctl(shmid, IPC_RMID, NULL) == -1)
         blad_systemowy("shmctl IPC_RMID");
+}
+
+void utworz_kolejki(void)
+{
+    key_t klucz;
+    int i;
+
+    for (i = 0; i < ILE_KOLEJEK; i++) {
+        klucz = ftok(".", 'A' + i);
+        if (klucz == -1)
+            blad_systemowy("ftok");
+
+        msgid[i] = msgget(klucz, IPC_CREAT | IPC_EXCL | 0600);
+        if (msgid[i] == -1)
+            blad_systemowy("msgget");
+    }
+}
+
+void usun_kolejki(void)
+{
+    int i;
+
+    for (i = 0; i < ILE_KOLEJEK; i++) {
+        if (msgctl(msgid[i], IPC_RMID, NULL) == -1)
+            blad_systemowy("msgctl IPC_RMID");
+    }
+}
+
+void wyslij(int nr, struct komunikat *kom)
+{
+    while (msgsnd(msgid[nr], kom, ROZMIAR_KOMUNIKATU, 0) == -1) {
+        if (errno != EINTR)
+            blad_systemowy("msgsnd");
+    }
+}
+
+void odbierz(int nr, long typ, struct komunikat *kom)
+{
+    while (msgrcv(msgid[nr], kom, ROZMIAR_KOMUNIKATU, typ, 0) == -1) {
+        if (errno != EINTR)
+            blad_systemowy("msgrcv");
+    }
 }
