@@ -17,11 +17,15 @@ void opusc(int nr);
 void podnies(int nr);
 
 struct stan_banku *utworz_pamiec(void);
-void usun_pamiec(struct stan_banku *bank);
+void odlacz_pamiec(struct stan_banku *bank);
+void usun_pamiec(void);
 
 void utworz_kolejki(void);
 void usun_kolejki(void);
 void wyslij(int nr, struct komunikat *kom);
 void odbierz(int nr, long typ, struct komunikat *kom);
+
+struct stan_banku *dolacz_ipc(void);
+void usun_ipc(void);
 
 #endif

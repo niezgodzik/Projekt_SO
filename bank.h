@@ -3,6 +3,13 @@
 #ifndef BANK_H
 #define BANK_H
 
+#define DKI 0
+#define DKB 1
+#define EKH 2
+#define DKZ 3
+#define KASA 4
+#define ILE_STANOWISK 5
+
 struct parametry {
     int N;      // maksymalna liczba klientow w budynku
     int K;      // od ilu osob w kolejce po bilet wlacza sie drugi automat

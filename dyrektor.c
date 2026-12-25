@@ -2,15 +2,30 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
 #include <limits.h>
+#include <signal.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 
 #include "bank.h"
 #include "ipc.h"
 #include "logi.h"
+#include "bledy.h"
 
 #define MAX_N 1000        // gorna granica dla N
 #define MAX_LIMIT 1000    // gorna granica dla limitow L1, L2, L3
+
+#define ILE_AUTOMATOW 2
+#define ILE_PRACOWNIKOW 6
+#define ILE_KLIENTOW 10
+#define ILE_PROCESOW (ILE_AUTOMATOW + ILE_PRACOWNIKOW + ILE_KLIENTOW)
+
+pid_t procesy[ILE_PROCESOW];
+volatile sig_atomic_t ile_procesow = 0;
+volatile sig_atomic_t przerwano = 0;
 
 void uzycie_i_koniec(void)
 {
@@ -101,6 +116,105 @@ void ustaw_stan_poczatkowy(struct stan_banku *bank, struct parametry par)
     bank->automat_czynny[1] = 0;
 }
 
+void zatrzymaj_procesy(void)
+{
+    int i;
+
+    for (i = 0; i < ile_procesow; i++) {
+        if (procesy[i] != 0 && kill(procesy[i], SIGTERM) == -1 && errno != ESRCH)
+            perror("kill");
+    }
+}
+
+void obsluga_sigint(int sig)
+{
+    int stary_errno = errno;
+
+    (void)sig;
+    przerwano = 1;
+    zatrzymaj_procesy();
+    errno = stary_errno;
+}
+
+void ustaw_sygnaly(void)
+{
+    struct sigaction sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = obsluga_sigint;
+    if (sigaction(SIGINT, &sa, NULL) == -1)
+        blad_systemowy("sigaction");
+}
+
+void czekaj_na_procesy(void)
+{
+    pid_t pid;
+    int status;
+    int i;
+
+    while (1) {
+        pid = wait(&status);
+        if (pid == -1) {
+            if (errno == EINTR)
+                continue;
+            if (errno != ECHILD)
+                perror("wait");
+            break;
+        }
+
+        for (i = 0; i < ile_procesow; i++) {
+            if (procesy[i] == pid)
+                procesy[i] = 0;
+        }
+        if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
+            printf("Dyrektor: proces %d zakonczyl sie z kodem %d\n", pid, WEXITSTATUS(status));
+    }
+}
+
+void uruchom(char *program, char *argument)
+{
+    pid_t pid;
+
+    fflush(stdout);
+    pid = fork();
+    switch (pid) {
+        case -1:
+            perror("fork");
+            zatrzymaj_procesy();
+            czekaj_na_procesy();
+            usun_ipc();
+            exit(1);
+        case 0:
+            execl(program, program, argument, NULL);
+            perror(program);
+            exit(1);
+        default:
+            procesy[ile_procesow] = pid;
+            ile_procesow++;
+            // Ctrl+C moglo przyjsc, zanim PID trafil do tablicy
+            if (przerwano && kill(pid, SIGTERM) == -1)
+                perror("kill");
+    }
+}
+
+void uruchom_procesy(void)
+{
+    int stanowiska[ILE_PRACOWNIKOW] = {DKI, DKB, EKH, DKZ, KASA, KASA};
+    char argument[12];
+    int i;
+
+    for (i = 0; i < ILE_AUTOMATOW && !przerwano; i++) {
+        sprintf(argument, "%d", i);
+        uruchom("./biletomat", argument);
+    }
+    for (i = 0; i < ILE_PRACOWNIKOW && !przerwano; i++) {
+        sprintf(argument, "%d", stanowiska[i]);
+        uruchom("./pracownik", argument);
+    }
+    for (i = 0; i < ILE_KLIENTOW && !przerwano; i++)
+        uruchom("./klient", NULL);
+}
+
 int main(int argc, char *argv[])
 {
     struct parametry par;
@@ -111,15 +225,20 @@ int main(int argc, char *argv[])
     printf("Dyrektor: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d\n",
            par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
 
+    ustaw_sygnaly();
     utworz_semafory(par.N);
     bank = utworz_pamiec();
     ustaw_stan_poczatkowy(bank, par);
     utworz_kolejki();
     printf("Dyrektor: struktury IPC utworzone\n");
 
-    usun_kolejki();
-    usun_pamiec(bank);
-    usun_semafory();
+    uruchom_procesy();
+    czekaj_na_procesy();
+    if (przerwano)
+        printf("Dyrektor: symulacja przerwana\n");
+
+    odlacz_pamiec(bank);
+    usun_ipc();
     printf("Dyrektor: struktury IPC usuniete\n");
 
     return 0;

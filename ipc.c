@@ -1,6 +1,7 @@
 // Semafory, pamiec dzielona i kolejki komunikatow
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <errno.h>
 #include <sys/types.h>
 #include <sys/ipc.h>
@@ -13,9 +14,16 @@
 
 #define ROZMIAR_KOMUNIKATU (sizeof(struct komunikat) - sizeof(long))
 
-int semid;
-int shmid;
-int msgid[ILE_KOLEJEK];
+int semid = -1;
+int shmid = -1;
+int msgid[ILE_KOLEJEK] = {-1, -1};
+
+void blad_tworzenia(char *opis)
+{
+    perror(opis);
+    usun_ipc();
+    exit(1);
+}
 
 void utworz_semafory(int N)
 {
@@ -23,22 +31,22 @@ void utworz_semafory(int N)
 
     klucz = ftok(".", 'A');
     if (klucz == -1)
-        blad_systemowy("ftok");
+        blad_tworzenia("ftok");
 
     semid = semget(klucz, ILE_SEMAFOROW, IPC_CREAT | IPC_EXCL | 0600);
     if (semid == -1)
-        blad_systemowy("semget");
+        blad_tworzenia("semget");
 
     if (semctl(semid, SEM_PAMIEC, SETVAL, 1) == -1)
-        blad_systemowy("semctl SEM_PAMIEC");
+        blad_tworzenia("semctl SEM_PAMIEC");
     if (semctl(semid, SEM_WEJSCIE, SETVAL, N) == -1)
-        blad_systemowy("semctl SEM_WEJSCIE");
+        blad_tworzenia("semctl SEM_WEJSCIE");
 }
 
 void usun_semafory(void)
 {
-    if (semctl(semid, 0, IPC_RMID) == -1)
-        blad_systemowy("semctl IPC_RMID");
+    if (semid != -1 && semctl(semid, 0, IPC_RMID) == -1)
+        perror("semctl IPC_RMID");
 }
 
 void opusc(int nr)
@@ -75,25 +83,29 @@ struct stan_banku *utworz_pamiec(void)
 
     klucz = ftok(".", 'A');
     if (klucz == -1)
-        blad_systemowy("ftok");
+        blad_tworzenia("ftok");
 
     shmid = shmget(klucz, sizeof(struct stan_banku), IPC_CREAT | IPC_EXCL | 0600);
     if (shmid == -1)
-        blad_systemowy("shmget");
+        blad_tworzenia("shmget");
 
     bank = (struct stan_banku *)shmat(shmid, NULL, 0);
     if (bank == (struct stan_banku *)-1)
-        blad_systemowy("shmat");
+        blad_tworzenia("shmat");
 
     return bank;
 }
 
-void usun_pamiec(struct stan_banku *bank)
+void odlacz_pamiec(struct stan_banku *bank)
 {
     if (shmdt(bank) == -1)
-        blad_systemowy("shmdt");
-    if (shmctl(shmid, IPC_RMID, NULL) == -1)
-        blad_systemowy("shmctl IPC_RMID");
+        perror("shmdt");
+}
+
+void usun_pamiec(void)
+{
+    if (shmid != -1 && shmctl(shmid, IPC_RMID, NULL) == -1)
+        perror("shmctl IPC_RMID");
 }
 
 void utworz_kolejki(void)
@@ -104,11 +116,11 @@ void utworz_kolejki(void)
     for (i = 0; i < ILE_KOLEJEK; i++) {
         klucz = ftok(".", 'A' + i);
         if (klucz == -1)
-            blad_systemowy("ftok");
+            blad_tworzenia("ftok");
 
         msgid[i] = msgget(klucz, IPC_CREAT | IPC_EXCL | 0600);
         if (msgid[i] == -1)
-            blad_systemowy("msgget");
+            blad_tworzenia("msgget");
     }
 }
 
@@ -117,9 +129,50 @@ void usun_kolejki(void)
     int i;
 
     for (i = 0; i < ILE_KOLEJEK; i++) {
-        if (msgctl(msgid[i], IPC_RMID, NULL) == -1)
-            blad_systemowy("msgctl IPC_RMID");
+        if (msgid[i] != -1 && msgctl(msgid[i], IPC_RMID, NULL) == -1)
+            perror("msgctl IPC_RMID");
     }
+}
+
+void usun_ipc(void)
+{
+    usun_kolejki();
+    usun_pamiec();
+    usun_semafory();
+}
+
+struct stan_banku *dolacz_ipc(void)
+{
+    key_t klucz;
+    struct stan_banku *bank;
+    int i;
+
+    klucz = ftok(".", 'A');
+    if (klucz == -1)
+        blad_systemowy("ftok");
+
+    semid = semget(klucz, ILE_SEMAFOROW, 0600);
+    if (semid == -1)
+        blad_systemowy("semget");
+
+    shmid = shmget(klucz, sizeof(struct stan_banku), 0600);
+    if (shmid == -1)
+        blad_systemowy("shmget");
+
+    bank = (struct stan_banku *)shmat(shmid, NULL, 0);
+    if (bank == (struct stan_banku *)-1)
+        blad_systemowy("shmat");
+
+    for (i = 0; i < ILE_KOLEJEK; i++) {
+        klucz = ftok(".", 'A' + i);
+        if (klucz == -1)
+            blad_systemowy("ftok");
+        msgid[i] = msgget(klucz, 0600);
+        if (msgid[i] == -1)
+            blad_systemowy("msgget");
+    }
+
+    return bank;
 }
 
 void wyslij(int nr, struct komunikat *kom)
