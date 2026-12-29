@@ -7,6 +7,26 @@
 #include "ipc.h"
 #include "logi.h"
 
+void wydaj_bilet(struct stan_banku *bank, int nr)
+{
+    struct komunikat kom;
+    char tekst[100];
+
+    odbierz(KOL_PROSBY, TYP_AUTOMATU + nr, &kom);
+
+    opusc(SEM_PAMIEC);
+    bank->ostatni_bilet[kom.stanowisko]++;
+    kom.nr_biletu = bank->ostatni_bilet[kom.stanowisko];
+    podnies(SEM_PAMIEC);
+
+    sprintf(tekst, "Biletomat %d: bilet %s nr %d dla klienta %d",
+            nr + 1, nazwy[kom.stanowisko], kom.nr_biletu, kom.pid_klienta);
+    zapisz_log(tekst);
+
+    kom.mtype = kom.pid_klienta;
+    wyslij(KOL_ODPOWIEDZI, &kom);
+}
+
 int main(int argc, char *argv[])
 {
     struct stan_banku *bank;
@@ -22,6 +42,6 @@ int main(int argc, char *argv[])
     sprintf(tekst, "Biletomat %d: start", nr + 1);
     zapisz_log(tekst);
 
-    odlacz_pamiec(bank);
-    return 0;
+    while (1)
+        wydaj_bilet(bank, nr);
 }

@@ -7,8 +7,6 @@
 #include "ipc.h"
 #include "logi.h"
 
-char *nazwy[ILE_STANOWISK] = {"DKI", "DKB", "EKH", "DKZ", "KASA"};
-
 int main(int argc, char *argv[])
 {
     struct stan_banku *bank;

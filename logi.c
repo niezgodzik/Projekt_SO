@@ -10,6 +10,8 @@
 
 #define PLIK_LOGOW "logi.txt"
 
+char *nazwy[ILE_STANOWISK] = {"DKI", "DKB", "EKH", "DKZ", "KASA"};
+
 int utworz_logi(void)
 {
     int plik;

@@ -28,6 +28,7 @@ struct stan_banku {
     int w_budynku;
     int kolejka_automatu[2];    // liczba osob w kolejce do automatu
     int automat_czynny[2];
+    int ostatni_bilet[ILE_STANOWISK];
 };
 
 struct komunikat {

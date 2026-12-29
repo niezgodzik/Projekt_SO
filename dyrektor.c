@@ -21,7 +21,8 @@
 #define ILE_AUTOMATOW 2
 #define ILE_PRACOWNIKOW 6
 #define ILE_KLIENTOW 10
-#define ILE_PROCESOW (ILE_AUTOMATOW + ILE_PRACOWNIKOW + ILE_KLIENTOW)
+#define PIERWSZY_KLIENT (ILE_AUTOMATOW + ILE_PRACOWNIKOW)
+#define ILE_PROCESOW (PIERWSZY_KLIENT + ILE_KLIENTOW)
 
 pid_t procesy[ILE_PROCESOW];
 volatile sig_atomic_t ile_procesow = 0;
@@ -105,6 +106,8 @@ void wczytaj_parametry(int argc, char *argv[], struct parametry *p)
 
 void ustaw_stan_poczatkowy(struct stan_banku *bank, struct parametry par)
 {
+    int i;
+
     bank->par = par;
     bank->zostalo_DKB = par.L1;
     bank->zostalo_DKZ = par.L2;
@@ -114,6 +117,8 @@ void ustaw_stan_poczatkowy(struct stan_banku *bank, struct parametry par)
     bank->kolejka_automatu[1] = 0;
     bank->automat_czynny[0] = 1;
     bank->automat_czynny[1] = 0;
+    for (i = 0; i < ILE_STANOWISK; i++)
+        bank->ostatni_bilet[i] = 0;
 }
 
 void zatrzymaj_procesy(void)
@@ -146,11 +151,23 @@ void ustaw_sygnaly(void)
         blad_systemowy("sigaction");
 }
 
+int ilu_klientow(void)
+{
+    int i;
+    int ilu = 0;
+
+    for (i = PIERWSZY_KLIENT; i < ile_procesow; i++) {
+        if (procesy[i] != 0)
+            ilu++;
+    }
+    return ilu;
+}
+
 void czekaj_na_procesy(void)
 {
     pid_t pid;
     int status;
-    int i;
+    int nr;
     char tekst[100];
 
     while (1) {
@@ -163,14 +180,20 @@ void czekaj_na_procesy(void)
             break;
         }
 
-        for (i = 0; i < ile_procesow; i++) {
-            if (procesy[i] == pid)
-                procesy[i] = 0;
-        }
+        nr = 0;
+        while (procesy[nr] != pid)
+            nr++;
+        procesy[nr] = 0;
+
         if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
             sprintf(tekst, "Dyrektor: proces %d zakonczyl sie z kodem %d", pid, WEXITSTATUS(status));
             zapisz_log(tekst);
+            // bez biletomatu lub pracownika klienci czekaliby bez konca
+            if (nr < PIERWSZY_KLIENT)
+                zatrzymaj_procesy();
         }
+        if (nr >= PIERWSZY_KLIENT && ilu_klientow() == 0)
+            zatrzymaj_procesy();
     }
 }
 

@@ -1,6 +1,8 @@
 // Klient - przychodzi do banku, pobiera bilet i zalatwia sprawe
 
 #include <stdio.h>
+#include <stdlib.h>
+#include <time.h>
 #include <unistd.h>
 
 #include "bank.h"
@@ -33,16 +35,51 @@ void wyjdz_z_banku(struct stan_banku *bank)
     podnies(SEM_WEJSCIE);
 }
 
+int wylosuj_stanowisko(void)
+{
+    int los = rand() % 100;
+
+    if (los < 60)
+        return KASA;
+    if (los < 80)
+        return DKI;
+    if (los < 90)
+        return DKZ;
+    return EKH;
+}
+
+int pobierz_bilet(int stanowisko)
+{
+    struct komunikat kom;
+
+    kom.mtype = TYP_AUTOMATU;
+    kom.pid_klienta = getpid();
+    kom.stanowisko = stanowisko;
+    kom.nr_biletu = 0;
+    wyslij(KOL_PROSBY, &kom);
+    odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+
+    return kom.nr_biletu;
+}
+
 int main()
 {
     struct stan_banku *bank;
+    int stanowisko;
+    int nr_biletu;
     char tekst[100];
 
+    srand(time(NULL) + getpid());
+    stanowisko = wylosuj_stanowisko();
+
     bank = dolacz_ipc();
-    sprintf(tekst, "Klient %d: przychodzi", getpid());
+    sprintf(tekst, "Klient %d: przychodzi, cel: %s", getpid(), nazwy[stanowisko]);
     zapisz_log(tekst);
 
     wejdz_do_banku(bank);
+    nr_biletu = pobierz_bilet(stanowisko);
+    sprintf(tekst, "Klient %d: ma bilet %s nr %d", getpid(), nazwy[stanowisko], nr_biletu);
+    zapisz_log(tekst);
     sleep(1);
     wyjdz_z_banku(bank);
 
