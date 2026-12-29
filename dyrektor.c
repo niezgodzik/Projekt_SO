@@ -151,6 +151,7 @@ void czekaj_na_procesy(void)
     pid_t pid;
     int status;
     int i;
+    char tekst[100];
 
     while (1) {
         pid = wait(&status);
@@ -166,8 +167,10 @@ void czekaj_na_procesy(void)
             if (procesy[i] == pid)
                 procesy[i] = 0;
         }
-        if (WIFEXITED(status) && WEXITSTATUS(status) != 0)
-            printf("Dyrektor: proces %d zakonczyl sie z kodem %d\n", pid, WEXITSTATUS(status));
+        if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
+            sprintf(tekst, "Dyrektor: proces %d zakonczyl sie z kodem %d", pid, WEXITSTATUS(status));
+            zapisz_log(tekst);
+        }
     }
 }
 
@@ -175,7 +178,6 @@ void uruchom(char *program, char *argument)
 {
     pid_t pid;
 
-    fflush(stdout);
     pid = fork();
     switch (pid) {
         case -1:
@@ -219,27 +221,34 @@ int main(int argc, char *argv[])
 {
     struct parametry par;
     struct stan_banku *bank;
+    char tekst[100];
 
     wczytaj_parametry(argc, argv, &par);
-
-    printf("Dyrektor: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d\n",
-           par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
 
     ustaw_sygnaly();
     utworz_semafory(par.N);
     bank = utworz_pamiec();
     ustaw_stan_poczatkowy(bank, par);
     utworz_kolejki();
-    printf("Dyrektor: struktury IPC utworzone\n");
+
+    if (utworz_logi() == -1) {
+        odlacz_pamiec(bank);
+        usun_ipc();
+        exit(1);
+    }
+    sprintf(tekst, "Dyrektor: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d",
+            par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
+    zapisz_log(tekst);
+    zapisz_log("Dyrektor: struktury IPC utworzone");
 
     uruchom_procesy();
     czekaj_na_procesy();
     if (przerwano)
-        printf("Dyrektor: symulacja przerwana\n");
+        zapisz_log("Dyrektor: symulacja przerwana");
 
     odlacz_pamiec(bank);
     usun_ipc();
-    printf("Dyrektor: struktury IPC usuniete\n");
+    zapisz_log("Dyrektor: struktury IPC usuniete");
 
     return 0;
 }

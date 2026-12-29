@@ -10,9 +10,11 @@
 int main()
 {
     struct stan_banku *bank;
+    char tekst[100];
 
     bank = dolacz_ipc();
-    printf("Klient %d: przychodzi\n", getpid());
+    sprintf(tekst, "Klient %d: przychodzi", getpid());
+    zapisz_log(tekst);
 
     odlacz_pamiec(bank);
     return 0;

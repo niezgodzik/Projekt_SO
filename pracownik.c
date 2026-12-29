@@ -13,6 +13,7 @@ int main(int argc, char *argv[])
 {
     struct stan_banku *bank;
     int stanowisko;
+    char tekst[100];
 
     if (argc != 2 || (stanowisko = atoi(argv[1])) < 0 || stanowisko >= ILE_STANOWISK) {
         fprintf(stderr, "Uzycie: ./pracownik stanowisko (0-%d)\n", ILE_STANOWISK - 1);
@@ -20,7 +21,8 @@ int main(int argc, char *argv[])
     }
 
     bank = dolacz_ipc();
-    printf("Pracownik %s: start\n", nazwy[stanowisko]);
+    sprintf(tekst, "Pracownik %s: start", nazwy[stanowisko]);
+    zapisz_log(tekst);
 
     odlacz_pamiec(bank);
     return 0;
