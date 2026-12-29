@@ -17,14 +17,19 @@ void wydaj_bilet(struct stan_banku *bank, int nr)
     opusc(SEM_PAMIEC);
     bank->ostatni_bilet[kom.stanowisko]++;
     kom.nr_biletu = bank->ostatni_bilet[kom.stanowisko];
-    podnies(SEM_PAMIEC);
-
     sprintf(tekst, "Biletomat %d: bilet %s nr %d dla klienta %d",
             nr + 1, nazwy[kom.stanowisko], kom.nr_biletu, kom.pid_klienta);
     zapisz_log(tekst);
 
     kom.mtype = kom.pid_klienta;
     wyslij(KOL_ODPOWIEDZI, &kom);
+
+    // przed podnies, zeby kolejka do stanowiska szla wedlug numerow biletow
+    if (kom.stanowisko == KASA) {
+        kom.mtype = TYP_STANOWISKA + kom.stanowisko;
+        wyslij(KOL_PROSBY, &kom);
+    }
+    podnies(SEM_PAMIEC);
 }
 
 int main(int argc, char *argv[])

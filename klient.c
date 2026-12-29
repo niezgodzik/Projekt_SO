@@ -62,6 +62,13 @@ int pobierz_bilet(int stanowisko)
     return kom.nr_biletu;
 }
 
+void czekaj_na_obsluge(void)
+{
+    struct komunikat kom;
+
+    odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+}
+
 int main()
 {
     struct stan_banku *bank;
@@ -80,7 +87,11 @@ int main()
     nr_biletu = pobierz_bilet(stanowisko);
     sprintf(tekst, "Klient %d: ma bilet %s nr %d", getpid(), nazwy[stanowisko], nr_biletu);
     zapisz_log(tekst);
-    sleep(1);
+
+    if (stanowisko == KASA)
+        czekaj_na_obsluge();
+    else
+        sleep(1);
     wyjdz_z_banku(bank);
 
     odlacz_pamiec(bank);

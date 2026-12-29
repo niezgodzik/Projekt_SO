@@ -12,6 +12,7 @@
 #define ILE_KOLEJEK 2
 
 #define TYP_AUTOMATU 1     // mtype prosby o bilet: 1 - pierwszy automat, 2 - drugi
+#define TYP_STANOWISKA 10  // mtype kolejki do stanowiska: 10 + numer stanowiska
 
 void utworz_semafory(int N);
 void usun_semafory(void);
