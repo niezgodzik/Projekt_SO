@@ -29,7 +29,6 @@ void obsluz_klienta(int stanowisko)
 
 int main(int argc, char *argv[])
 {
-    struct stan_banku *bank;
     int stanowisko;
     char tekst[100];
 
@@ -38,13 +37,10 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    bank = dolacz_ipc();
+    dolacz_ipc();
     sprintf(tekst, "Pracownik %s %d: start", nazwy[stanowisko], getpid());
     zapisz_log(tekst);
 
-    while (stanowisko == KASA)
+    while (1)
         obsluz_klienta(stanowisko);
-
-    odlacz_pamiec(bank);
-    return 0;
 }

@@ -20,10 +20,11 @@
 
 #define ILE_AUTOMATOW 2
 #define ILE_PRACOWNIKOW 6
-#define ILE_KLIENTOW 10
+#define ILE_KLIENTOW 50
 #define PIERWSZY_KLIENT (ILE_AUTOMATOW + ILE_PRACOWNIKOW)
 #define ILE_PROCESOW (PIERWSZY_KLIENT + ILE_KLIENTOW)
 
+struct stan_banku *bank;
 pid_t procesy[ILE_PROCESOW];
 volatile sig_atomic_t ile_procesow = 0;
 volatile sig_atomic_t przerwano = 0;
@@ -104,14 +105,17 @@ void wczytaj_parametry(int argc, char *argv[], struct parametry *p)
     }
 }
 
-void ustaw_stan_poczatkowy(struct stan_banku *bank, struct parametry par)
+void ustaw_stan_poczatkowy(struct parametry par)
 {
     int i;
 
     bank->par = par;
-    bank->zostalo_DKB = par.L1;
-    bank->zostalo_DKZ = par.L2;
-    bank->zostalo_EKH = par.L3;
+    bank->zamkniecie = time(NULL) + (par.Tk - par.Tp) * SEKUND_NA_GODZINE;
+    bank->zostalo[DKI] = -1;
+    bank->zostalo[DKB] = par.L1;
+    bank->zostalo[DKZ] = par.L2;
+    bank->zostalo[EKH] = par.L3;
+    bank->zostalo[KASA] = -1;
     bank->w_budynku = 0;
     bank->kolejka_automatu[0] = 0;
     bank->kolejka_automatu[1] = 0;
@@ -163,6 +167,16 @@ int ilu_klientow(void)
     return ilu;
 }
 
+void czekaj_do_zamkniecia(void)
+{
+    time_t teraz = time(NULL);
+
+    if (teraz < bank->zamkniecie)
+        sleep(bank->zamkniecie - teraz);
+    if (!przerwano)
+        zapisz_log("Dyrektor: bank zamkniety, pracownicy koncza prace");
+}
+
 void czekaj_na_procesy(void)
 {
     pid_t pid;
@@ -192,8 +206,11 @@ void czekaj_na_procesy(void)
             if (nr < PIERWSZY_KLIENT)
                 zatrzymaj_procesy();
         }
-        if (nr >= PIERWSZY_KLIENT && ilu_klientow() == 0)
+        if (nr >= PIERWSZY_KLIENT && ilu_klientow() == 0) {
+            if (status == 0 && !przerwano)
+                czekaj_do_zamkniecia();
             zatrzymaj_procesy();
+        }
     }
 }
 
@@ -243,7 +260,6 @@ void uruchom_procesy(void)
 int main(int argc, char *argv[])
 {
     struct parametry par;
-    struct stan_banku *bank;
     char tekst[100];
 
     wczytaj_parametry(argc, argv, &par);
@@ -251,7 +267,7 @@ int main(int argc, char *argv[])
     ustaw_sygnaly();
     utworz_semafory(par.N);
     bank = utworz_pamiec();
-    ustaw_stan_poczatkowy(bank, par);
+    ustaw_stan_poczatkowy(par);
     utworz_kolejki();
 
     if (utworz_logi() == -1) {

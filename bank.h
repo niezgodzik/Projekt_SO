@@ -3,12 +3,16 @@
 #ifndef BANK_H
 #define BANK_H
 
+#include <time.h>
+
 #define DKI 0
 #define DKB 1
 #define EKH 2
 #define DKZ 3
 #define KASA 4
 #define ILE_STANOWISK 5
+
+#define SEKUND_NA_GODZINE 2    // tyle trwa w symulacji jedna godzina
 
 struct parametry {
     int N;      // maksymalna liczba klientow w budynku
@@ -22,9 +26,8 @@ struct parametry {
 
 struct stan_banku {
     struct parametry par;
-    int zostalo_DKB;            // ile osob moze jeszcze przyjac DKB
-    int zostalo_DKZ;
-    int zostalo_EKH;
+    time_t zamkniecie;          // chwila, w ktorej mija godzina Tk
+    int zostalo[ILE_STANOWISK]; // ile osob moze jeszcze przyjac stanowisko, -1 - bez limitu
     int w_budynku;
     int kolejka_automatu[2];    // liczba osob w kolejce do automatu
     int automat_czynny[2];
