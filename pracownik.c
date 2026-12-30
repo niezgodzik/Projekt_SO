@@ -6,9 +6,37 @@
 
 #include "bank.h"
 #include "ipc.h"
+#include "bilety.h"
 #include "logi.h"
 
-void obsluz_klienta(int stanowisko)
+#define PROCENT_SKIEROWAN 10
+
+void skieruj_klienta(struct stan_banku *bank, struct komunikat *kom)
+{
+    int cele[4] = {DKB, EKH, DKZ, KASA};
+    char tekst[100];
+
+    kom->stanowisko = cele[rand() % 4];
+
+    opusc(SEM_PAMIEC);
+    kom->nr_biletu = nowy_bilet(bank, kom->stanowisko);
+    if (kom->nr_biletu == 0) {
+        sprintf(tekst, "Pracownik DKI %d: brak terminow %s dla klienta %d, wpis do raportu",
+                getpid(), nazwy[kom->stanowisko], kom->pid_klienta);
+        zapisz_log(tekst);
+        sprintf(tekst, "%d - skierowanie do %s - wystawil DKI",
+                kom->pid_klienta, nazwy[kom->stanowisko]);
+        zapisz_raport(tekst);
+    } else {
+        sprintf(tekst, "Pracownik DKI %d: kieruje klienta %d do %s, bilet nr %d",
+                getpid(), kom->pid_klienta, nazwy[kom->stanowisko], kom->nr_biletu);
+        zapisz_log(tekst);
+    }
+    wrecz_bilet(kom);
+    podnies(SEM_PAMIEC);
+}
+
+void obsluz_klienta(struct stan_banku *bank, int stanowisko)
 {
     struct komunikat kom;
     char tekst[100];
@@ -23,12 +51,19 @@ void obsluz_klienta(int stanowisko)
     sprintf(tekst, "Pracownik %s %d: obsluzyl klienta %d",
             nazwy[stanowisko], getpid(), kom.pid_klienta);
     zapisz_log(tekst);
-    kom.mtype = kom.pid_klienta;
-    wyslij(KOL_ODPOWIEDZI, &kom);
+
+    if (stanowisko == DKI && rand() % 100 < PROCENT_SKIEROWAN && time(NULL) < bank->zamkniecie) {
+        skieruj_klienta(bank, &kom);
+    } else {
+        kom.mtype = kom.pid_klienta;
+        kom.nr_biletu = 0;
+        wyslij(KOL_ODPOWIEDZI, &kom);
+    }
 }
 
 int main(int argc, char *argv[])
 {
+    struct stan_banku *bank;
     int stanowisko;
     char tekst[100];
 
@@ -37,10 +72,11 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
-    dolacz_ipc();
+    srand(time(NULL) + getpid());
+    bank = dolacz_ipc();
     sprintf(tekst, "Pracownik %s %d: start", nazwy[stanowisko], getpid());
     zapisz_log(tekst);
 
     while (1)
-        obsluz_klienta(stanowisko);
+        obsluz_klienta(bank, stanowisko);
 }

@@ -6,6 +6,7 @@
 
 #include "bank.h"
 #include "ipc.h"
+#include "bilety.h"
 #include "logi.h"
 
 #define CZAS_BILETU 500000    // w mikrosekundach
@@ -33,28 +34,15 @@ void wydaj_bilet(struct stan_banku *bank, int nr)
     usleep(CZAS_BILETU);
 
     opusc(SEM_PAMIEC);
-    if (bank->zostalo[kom.stanowisko] == 0) {
-        kom.nr_biletu = 0;
+    kom.nr_biletu = nowy_bilet(bank, kom.stanowisko);
+    if (kom.nr_biletu == 0)
         sprintf(tekst, "Biletomat %d: limit %s wyczerpany, brak biletu dla klienta %d",
                 nr + 1, nazwy[kom.stanowisko], kom.pid_klienta);
-    } else {
-        if (bank->zostalo[kom.stanowisko] > 0)
-            bank->zostalo[kom.stanowisko]--;
-        bank->ostatni_bilet[kom.stanowisko]++;
-        kom.nr_biletu = bank->ostatni_bilet[kom.stanowisko];
+    else
         sprintf(tekst, "Biletomat %d: bilet %s nr %d dla klienta %d",
                 nr + 1, nazwy[kom.stanowisko], kom.nr_biletu, kom.pid_klienta);
-    }
     zapisz_log(tekst);
-
-    kom.mtype = kom.pid_klienta;
-    wyslij(KOL_ODPOWIEDZI, &kom);
-
-    // przed podnies, zeby kolejka do stanowiska szla wedlug numerow biletow
-    if (kom.nr_biletu != 0) {
-        kom.mtype = TYP_STANOWISKA + kom.stanowisko;
-        wyslij(KOL_PROSBY, &kom);
-    }
+    wrecz_bilet(&kom);
 
     bank->kolejka_automatu[nr]--;
     sprawdz_zamkniecie(bank, nr);

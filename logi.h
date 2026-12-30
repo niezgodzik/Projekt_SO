@@ -7,5 +7,6 @@ extern char *nazwy[ILE_STANOWISK];
 
 int utworz_logi(void);
 void zapisz_log(char *tekst);
+void zapisz_raport(char *tekst);
 
 #endif

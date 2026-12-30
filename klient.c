@@ -105,11 +105,19 @@ int pobierz_bilet(struct stan_banku *bank, int stanowisko)
     return kom.nr_biletu;
 }
 
+// pracownik odsyla nr_biletu 0, gdy sprawa jest zalatwiona, a inny numer to skierowanie
 void czekaj_na_obsluge(void)
 {
     struct komunikat kom;
+    char tekst[100];
 
     odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+    while (kom.nr_biletu != 0) {
+        sprintf(tekst, "Klient %d: idzie ze skierowaniem do %s, bilet nr %d",
+                getpid(), nazwy[kom.stanowisko], kom.nr_biletu);
+        zapisz_log(tekst);
+        odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+    }
 }
 
 int main()
