@@ -2,10 +2,27 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 #include "bank.h"
 #include "ipc.h"
 #include "logi.h"
+
+#define CZAS_BILETU 500000    // w mikrosekundach
+
+// zamyka sie, gdy czeka mniej niz N/2 osob; kto juz stoi w jego kolejce, dostanie bilet
+void sprawdz_zamkniecie(struct stan_banku *bank, int nr)
+{
+    int czeka = bank->kolejka_automatu[0] + bank->kolejka_automatu[1];
+    char tekst[100];
+
+    if (bank->automat_czynny[0] && bank->automat_czynny[1] && 2 * czeka < bank->par.N) {
+        bank->automat_czynny[nr] = 0;
+        sprintf(tekst, "Biletomat %d: zamyka sie, w jego kolejce zostalo %d osob",
+                nr + 1, bank->kolejka_automatu[nr]);
+        zapisz_log(tekst);
+    }
+}
 
 void wydaj_bilet(struct stan_banku *bank, int nr)
 {
@@ -13,6 +30,7 @@ void wydaj_bilet(struct stan_banku *bank, int nr)
     char tekst[100];
 
     odbierz(KOL_PROSBY, TYP_AUTOMATU + nr, &kom);
+    usleep(CZAS_BILETU);
 
     opusc(SEM_PAMIEC);
     if (bank->zostalo[kom.stanowisko] == 0) {
@@ -37,6 +55,9 @@ void wydaj_bilet(struct stan_banku *bank, int nr)
         kom.mtype = TYP_STANOWISKA + kom.stanowisko;
         wyslij(KOL_PROSBY, &kom);
     }
+
+    bank->kolejka_automatu[nr]--;
+    sprawdz_zamkniecie(bank, nr);
     podnies(SEM_PAMIEC);
 }
 

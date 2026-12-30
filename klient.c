@@ -64,11 +64,38 @@ int wylosuj_stanowisko(void)
     return EKH;
 }
 
-int pobierz_bilet(int stanowisko)
+// staje w krotszej kolejce, a gdy czeka wiecej niz K osob, wlacza drugi automat
+int wybierz_automat(struct stan_banku *bank)
+{
+    int nr = 0;
+    int czeka;
+    char tekst[100];
+
+    opusc(SEM_PAMIEC);
+    if (!bank->automat_czynny[0] ||
+        (bank->automat_czynny[1] && bank->kolejka_automatu[1] < bank->kolejka_automatu[0]))
+        nr = 1;
+    bank->kolejka_automatu[nr]++;
+    sprintf(tekst, "Klient %d: staje w kolejce do biletomatu %d, osob w kolejce %d",
+            getpid(), nr + 1, bank->kolejka_automatu[nr]);
+    zapisz_log(tekst);
+
+    czeka = bank->kolejka_automatu[0] + bank->kolejka_automatu[1];
+    if (czeka > bank->par.K && !bank->automat_czynny[1 - nr]) {
+        bank->automat_czynny[1 - nr] = 1;
+        sprintf(tekst, "Biletomat %d: wlacza sie, po bilet czeka %d osob", 2 - nr, czeka);
+        zapisz_log(tekst);
+    }
+    podnies(SEM_PAMIEC);
+
+    return nr;
+}
+
+int pobierz_bilet(struct stan_banku *bank, int stanowisko)
 {
     struct komunikat kom;
 
-    kom.mtype = TYP_AUTOMATU;
+    kom.mtype = TYP_AUTOMATU + wybierz_automat(bank);
     kom.pid_klienta = getpid();
     kom.stanowisko = stanowisko;
     kom.nr_biletu = 0;
@@ -109,7 +136,7 @@ int main()
         return 0;
     }
 
-    nr_biletu = pobierz_bilet(stanowisko);
+    nr_biletu = pobierz_bilet(bank, stanowisko);
     if (nr_biletu != 0) {
         sprintf(tekst, "Klient %d: ma bilet %s nr %d", getpid(), nazwy[stanowisko], nr_biletu);
         zapisz_log(tekst);
