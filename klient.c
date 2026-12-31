@@ -99,10 +99,22 @@ int pobierz_bilet(struct stan_banku *bank, int stanowisko)
     kom.pid_klienta = getpid();
     kom.stanowisko = stanowisko;
     kom.nr_biletu = 0;
+    kom.urzednik = -1;
     wyslij(KOL_PROSBY, &kom);
     odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
 
     return kom.nr_biletu;
+}
+
+void wroc_do_urzednika(struct komunikat *kom)
+{
+    char tekst[100];
+
+    sprintf(tekst, "Klient %d: po oplacie wraca do %s", getpid(), nazwy[kom->urzednik]);
+    zapisz_log(tekst);
+    kom->stanowisko = kom->urzednik;
+    kom->mtype = TYP_BEZ_KOLEJKI;
+    wyslij(KOL_STANOWISKA + kom->stanowisko, kom);
 }
 
 // pracownik odsyla nr_biletu 0, gdy sprawa jest zalatwiona, a inny numer to skierowanie
@@ -112,10 +124,14 @@ void czekaj_na_obsluge(void)
     char tekst[100];
 
     odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
-    while (kom.nr_biletu != 0) {
-        sprintf(tekst, "Klient %d: idzie ze skierowaniem do %s, bilet nr %d",
-                getpid(), nazwy[kom.stanowisko], kom.nr_biletu);
-        zapisz_log(tekst);
+    while (kom.nr_biletu != 0 || (kom.stanowisko == KASA && kom.urzednik != -1)) {
+        if (kom.nr_biletu != 0) {
+            sprintf(tekst, "Klient %d: idzie ze skierowaniem do %s, bilet nr %d",
+                    getpid(), nazwy[kom.stanowisko], kom.nr_biletu);
+            zapisz_log(tekst);
+        } else {
+            wroc_do_urzednika(&kom);
+        }
         odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
     }
 }

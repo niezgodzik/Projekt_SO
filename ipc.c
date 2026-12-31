@@ -16,7 +16,7 @@
 
 int semid = -1;
 int shmid = -1;
-int msgid[ILE_KOLEJEK] = {-1, -1};
+int msgid[ILE_KOLEJEK] = {-1, -1, -1, -1, -1, -1, -1};
 
 void blad_tworzenia(char *opis)
 {

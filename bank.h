@@ -39,6 +39,7 @@ struct komunikat {
     int pid_klienta;
     int stanowisko;
     int nr_biletu;
+    int urzednik;       // do kogo klient wroci po oplacie w kasie, -1 - do nikogo
 };
 
 #endif

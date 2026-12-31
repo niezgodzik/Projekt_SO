@@ -36,14 +36,35 @@ void skieruj_klienta(struct stan_banku *bank, struct komunikat *kom)
     podnies(SEM_PAMIEC);
 }
 
+void skieruj_do_kasy(struct stan_banku *bank, struct komunikat *kom)
+{
+    char tekst[100];
+
+    kom->urzednik = kom->stanowisko;
+    kom->stanowisko = KASA;
+
+    opusc(SEM_PAMIEC);
+    kom->nr_biletu = nowy_bilet(bank, KASA);
+    sprintf(tekst, "Pracownik %s %d: wysyla klienta %d do KASA po oplate, bilet nr %d",
+            nazwy[kom->urzednik], getpid(), kom->pid_klienta, kom->nr_biletu);
+    zapisz_log(tekst);
+    wrecz_bilet(kom);
+    podnies(SEM_PAMIEC);
+}
+
 void obsluz_klienta(struct stan_banku *bank, int stanowisko)
 {
     struct komunikat kom;
+    int kieruje;
     char tekst[100];
 
-    odbierz(KOL_PROSBY, TYP_STANOWISKA + stanowisko, &kom);
-    sprintf(tekst, "Pracownik %s %d: obsluguje klienta %d, bilet nr %d",
-            nazwy[stanowisko], getpid(), kom.pid_klienta, kom.nr_biletu);
+    odbierz(KOL_STANOWISKA + stanowisko, -TYP_ZWYKLY, &kom);
+    if (kom.urzednik == stanowisko)
+        sprintf(tekst, "Pracownik %s %d: przyjmuje bez kolejki klienta %d po oplacie",
+                nazwy[stanowisko], getpid(), kom.pid_klienta);
+    else
+        sprintf(tekst, "Pracownik %s %d: obsluguje klienta %d, bilet nr %d",
+                nazwy[stanowisko], getpid(), kom.pid_klienta, kom.nr_biletu);
     zapisz_log(tekst);
 
     sleep(1);
@@ -52,8 +73,11 @@ void obsluz_klienta(struct stan_banku *bank, int stanowisko)
             nazwy[stanowisko], getpid(), kom.pid_klienta);
     zapisz_log(tekst);
 
-    if (stanowisko == DKI && rand() % 100 < PROCENT_SKIEROWAN && time(NULL) < bank->zamkniecie) {
+    kieruje = rand() % 100 < PROCENT_SKIEROWAN && time(NULL) < bank->zamkniecie;
+    if (kieruje && stanowisko == DKI) {
         skieruj_klienta(bank, &kom);
+    } else if (kieruje && stanowisko != KASA && kom.urzednik == -1) {
+        skieruj_do_kasy(bank, &kom);
     } else {
         kom.mtype = kom.pid_klienta;
         kom.nr_biletu = 0;
