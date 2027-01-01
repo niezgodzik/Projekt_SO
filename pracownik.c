@@ -2,51 +2,58 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <signal.h>
 #include <unistd.h>
+#include <sys/ipc.h>
 
 #include "bank.h"
 #include "ipc.h"
 #include "bilety.h"
 #include "logi.h"
+#include "bledy.h"
 
 #define PROCENT_SKIEROWAN 10
 
-void skieruj_klienta(struct stan_banku *bank, struct komunikat *kom)
+volatile sig_atomic_t koniec = 0;
+
+// alarm ponawia przerwanie, gdyby sygnal przyszedl tuz przed rozpoczeciem czekania w msgrcv
+void obsluga_sygnalu(int sig)
 {
-    int cele[4] = {DKB, EKH, DKZ, KASA};
-    char tekst[100];
-
-    kom->stanowisko = cele[rand() % 4];
-
-    opusc(SEM_PAMIEC);
-    kom->nr_biletu = nowy_bilet(bank, kom->stanowisko);
-    if (kom->nr_biletu == 0) {
-        sprintf(tekst, "Pracownik DKI %d: brak terminow %s dla klienta %d, wpis do raportu",
-                getpid(), nazwy[kom->stanowisko], kom->pid_klienta);
-        zapisz_log(tekst);
-        sprintf(tekst, "%d - skierowanie do %s - wystawil DKI",
-                kom->pid_klienta, nazwy[kom->stanowisko]);
-        zapisz_raport(tekst);
-    } else {
-        sprintf(tekst, "Pracownik DKI %d: kieruje klienta %d do %s, bilet nr %d",
-                getpid(), kom->pid_klienta, nazwy[kom->stanowisko], kom->nr_biletu);
-        zapisz_log(tekst);
-    }
-    wrecz_bilet(kom);
-    podnies(SEM_PAMIEC);
+    (void)sig;
+    koniec = 1;
+    alarm(1);
 }
 
-void skieruj_do_kasy(struct stan_banku *bank, struct komunikat *kom)
+void ustaw_sygnaly(void)
+{
+    struct sigaction sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = obsluga_sygnalu;
+    if (sigaction(SIGUSR1, &sa, NULL) == -1 || sigaction(SIGALRM, &sa, NULL) == -1)
+        blad_systemowy("sigaction");
+}
+
+void skieruj_klienta(struct stan_banku *bank, struct komunikat *kom, int cel)
 {
     char tekst[100];
 
-    kom->urzednik = kom->stanowisko;
-    kom->stanowisko = KASA;
+    kom->wystawil = kom->stanowisko;
+    kom->stanowisko = cel;
 
     opusc(SEM_PAMIEC);
-    kom->nr_biletu = nowy_bilet(bank, KASA);
-    sprintf(tekst, "Pracownik %s %d: wysyla klienta %d do KASA po oplate, bilet nr %d",
-            nazwy[kom->urzednik], getpid(), kom->pid_klienta, kom->nr_biletu);
+    kom->nr_biletu = nowy_bilet(bank, cel);
+    if (kom->nr_biletu == 0) {
+        sprintf(tekst, "Pracownik %s %d: %s juz nie przyjmuje, klient %d wpisany do raportu",
+                nazwy[kom->wystawil], getpid(), nazwy[cel], kom->pid_klienta);
+        zapisz_raport(kom);
+    } else {
+        if (kom->wystawil != DKI)
+            kom->urzednik = kom->wystawil;
+        sprintf(tekst, "Pracownik %s %d: kieruje klienta %d do %s, bilet nr %d",
+                nazwy[kom->wystawil], getpid(), kom->pid_klienta, nazwy[cel], kom->nr_biletu);
+    }
     zapisz_log(tekst);
     wrecz_bilet(kom);
     podnies(SEM_PAMIEC);
@@ -54,17 +61,22 @@ void skieruj_do_kasy(struct stan_banku *bank, struct komunikat *kom)
 
 void obsluz_klienta(struct stan_banku *bank, int stanowisko)
 {
+    int cele[4] = {DKB, EKH, DKZ, KASA};
     struct komunikat kom;
     int kieruje;
     char tekst[100];
 
-    odbierz(KOL_STANOWISKA + stanowisko, -TYP_ZWYKLY, &kom);
+    while (sprobuj_odebrac(KOL_STANOWISKA + stanowisko, -TYP_ZWYKLY, &kom, 0) == -1) {
+        if (koniec)
+            return;
+    }
     if (kom.urzednik == stanowisko)
         sprintf(tekst, "Pracownik %s %d: przyjmuje bez kolejki klienta %d po oplacie",
                 nazwy[stanowisko], getpid(), kom.pid_klienta);
     else
-        sprintf(tekst, "Pracownik %s %d: obsluguje klienta %d, bilet nr %d",
-                nazwy[stanowisko], getpid(), kom.pid_klienta, kom.nr_biletu);
+        sprintf(tekst, "Pracownik %s %d: obsluguje klienta %d, bilet nr %d%s",
+                nazwy[stanowisko], getpid(), kom.pid_klienta, kom.nr_biletu,
+                kom.vip ? ", VIP bez kolejki" : "");
     zapisz_log(tekst);
 
     sleep(1);
@@ -75,14 +87,40 @@ void obsluz_klienta(struct stan_banku *bank, int stanowisko)
 
     kieruje = rand() % 100 < PROCENT_SKIEROWAN && time(NULL) < bank->zamkniecie;
     if (kieruje && stanowisko == DKI) {
-        skieruj_klienta(bank, &kom);
+        skieruj_klienta(bank, &kom, cele[rand() % 4]);
     } else if (kieruje && stanowisko != KASA && kom.urzednik == -1) {
-        skieruj_do_kasy(bank, &kom);
+        skieruj_klienta(bank, &kom, KASA);
     } else {
         kom.mtype = kom.pid_klienta;
         kom.nr_biletu = 0;
         wyslij(KOL_ODPOWIEDZI, &kom);
     }
+}
+
+// ostatni pracownik zamyka stanowisko i odsyla klientow, ktorzy stoja w kolejce
+void zakoncz_prace(struct stan_banku *bank, int stanowisko)
+{
+    struct komunikat kom;
+    char tekst[100];
+
+    opusc(SEM_PAMIEC);
+    sprintf(tekst, "Pracownik %s %d: dostal sygnal 1, konczy prace", nazwy[stanowisko], getpid());
+    zapisz_log(tekst);
+    bank->pracuje[stanowisko]--;
+    if (bank->pracuje[stanowisko] == 0) {
+        bank->zostalo[stanowisko] = 0;
+        while (sprobuj_odebrac(KOL_STANOWISKA + stanowisko, 0, &kom, IPC_NOWAIT) == 0) {
+            sprintf(tekst, "Pracownik %s %d: nie przyjal klienta %d, wpis do raportu",
+                    nazwy[stanowisko], getpid(), kom.pid_klienta);
+            zapisz_log(tekst);
+            zapisz_raport(&kom);
+            kom.mtype = kom.pid_klienta;
+            kom.nr_biletu = 0;
+            kom.urzednik = -1;
+            wyslij(KOL_ODPOWIEDZI, &kom);
+        }
+    }
+    podnies(SEM_PAMIEC);
 }
 
 int main(int argc, char *argv[])
@@ -96,11 +134,16 @@ int main(int argc, char *argv[])
         exit(1);
     }
 
+    ustaw_sygnaly();
     srand(time(NULL) + getpid());
     bank = dolacz_ipc();
     sprintf(tekst, "Pracownik %s %d: start", nazwy[stanowisko], getpid());
     zapisz_log(tekst);
 
-    while (1)
+    while (!koniec)
         obsluz_klienta(bank, stanowisko);
+
+    zakoncz_prace(bank, stanowisko);
+    odlacz_pamiec(bank);
+    return 0;
 }

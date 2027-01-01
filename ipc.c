@@ -49,31 +49,28 @@ void usun_semafory(void)
         perror("semctl IPC_RMID");
 }
 
-void opusc(int nr)
+void zmien_semafor(int nr, int zmiana)
 {
     struct sembuf operacja;
     operacja.sem_num = nr;
-    operacja.sem_op = -1;
+    operacja.sem_op = zmiana;
     operacja.sem_flg = 0;
 
     // EINTR - czekanie przerwal sygnal, trzeba ponowic
     while (semop(semid, &operacja, 1) == -1) {
         if (errno != EINTR)
-            blad_systemowy("semop opusc");
+            blad_systemowy("semop");
     }
+}
+
+void opusc(int nr)
+{
+    zmien_semafor(nr, -1);
 }
 
 void podnies(int nr)
 {
-    struct sembuf operacja;
-    operacja.sem_num = nr;
-    operacja.sem_op = 1;
-    operacja.sem_flg = 0;
-
-    while (semop(semid, &operacja, 1) == -1) {
-        if (errno != EINTR)
-            blad_systemowy("semop podnies");
-    }
+    zmien_semafor(nr, 1);
 }
 
 struct stan_banku *utworz_pamiec(void)
@@ -183,10 +180,19 @@ void wyslij(int nr, struct komunikat *kom)
     }
 }
 
+// zwraca 0 gdy odebrano, -1 gdy czekanie przerwal sygnal albo (IPC_NOWAIT) kolejka jest pusta
+int sprobuj_odebrac(int nr, long typ, struct komunikat *kom, int flagi)
+{
+    if (msgrcv(msgid[nr], kom, ROZMIAR_KOMUNIKATU, typ, flagi) == -1) {
+        if (errno != EINTR && errno != ENOMSG)
+            blad_systemowy("msgrcv");
+        return -1;
+    }
+    return 0;
+}
+
 void odbierz(int nr, long typ, struct komunikat *kom)
 {
-    while (msgrcv(msgid[nr], kom, ROZMIAR_KOMUNIKATU, typ, 0) == -1) {
-        if (errno != EINTR)
-            blad_systemowy("msgrcv");
-    }
+    while (sprobuj_odebrac(nr, typ, kom, 0) == -1)
+        ;
 }

@@ -36,7 +36,7 @@ void wydaj_bilet(struct stan_banku *bank, int nr)
     opusc(SEM_PAMIEC);
     kom.nr_biletu = nowy_bilet(bank, kom.stanowisko);
     if (kom.nr_biletu == 0)
-        sprintf(tekst, "Biletomat %d: limit %s wyczerpany, brak biletu dla klienta %d",
+        sprintf(tekst, "Biletomat %d: %s juz nie przyjmuje, brak biletu dla klienta %d",
                 nr + 1, nazwy[kom.stanowisko], kom.pid_klienta);
     else
         sprintf(tekst, "Biletomat %d: bilet %s nr %d dla klienta %d",

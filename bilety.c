@@ -21,7 +21,7 @@ void wrecz_bilet(struct komunikat *kom)
     wyslij(KOL_ODPOWIEDZI, kom);
 
     if (kom->nr_biletu != 0) {
-        kom->mtype = TYP_ZWYKLY;
+        kom->mtype = kom->vip ? TYP_BEZ_KOLEJKI : TYP_ZWYKLY;
         wyslij(KOL_STANOWISKA + kom->stanowisko, kom);
     }
 }

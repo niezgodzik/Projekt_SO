@@ -15,7 +15,7 @@
 #include "logi.h"
 #include "bledy.h"
 
-#define MAX_N 1000        // gorna granica dla N
+#define MAX_N 500         // gorna granica dla N, kolejka miesci 512 komunikatow
 #define MAX_LIMIT 1000    // gorna granica dla limitow L1, L2, L3
 
 #define ILE_AUTOMATOW 2
@@ -116,6 +116,9 @@ void ustaw_stan_poczatkowy(struct parametry par)
     bank->zostalo[DKZ] = par.L2;
     bank->zostalo[EKH] = par.L3;
     bank->zostalo[KASA] = -1;
+    for (i = 0; i < ILE_STANOWISK; i++)
+        bank->pracuje[i] = 1;
+    bank->pracuje[KASA] = 2;
     bank->w_budynku = 0;
     bank->kolejka_automatu[0] = 0;
     bank->kolejka_automatu[1] = 0;
@@ -145,6 +148,26 @@ void obsluga_sigint(int sig)
     errno = stary_errno;
 }
 
+// sygnal 1: dyrektor kaze skonczyc prace jednemu z pracownikow
+void obsluga_sigusr1(int sig)
+{
+    int stary_errno = errno;
+    int pierwszy = time(NULL) % ILE_PRACOWNIKOW;
+    int i;
+    int nr;
+
+    (void)sig;
+    for (i = 0; i < ILE_PRACOWNIKOW; i++) {
+        nr = ILE_AUTOMATOW + (pierwszy + i) % ILE_PRACOWNIKOW;
+        if (procesy[nr] != 0) {
+            if (kill(procesy[nr], SIGUSR1) == -1)
+                perror("kill");
+            break;
+        }
+    }
+    errno = stary_errno;
+}
+
 void ustaw_sygnaly(void)
 {
     struct sigaction sa;
@@ -152,6 +175,9 @@ void ustaw_sygnaly(void)
     memset(&sa, 0, sizeof(sa));
     sa.sa_handler = obsluga_sigint;
     if (sigaction(SIGINT, &sa, NULL) == -1)
+        blad_systemowy("sigaction");
+    sa.sa_handler = obsluga_sigusr1;
+    if (sigaction(SIGUSR1, &sa, NULL) == -1)
         blad_systemowy("sigaction");
 }
 
@@ -171,8 +197,11 @@ void czekaj_do_zamkniecia(void)
 {
     time_t teraz = time(NULL);
 
-    if (teraz < bank->zamkniecie)
+    // sygnal przerywa sleep, wiec trzeba sprawdzic, czy to juz pora
+    while (!przerwano && teraz < bank->zamkniecie) {
         sleep(bank->zamkniecie - teraz);
+        teraz = time(NULL);
+    }
     if (!przerwano)
         zapisz_log("Dyrektor: bank zamkniety, pracownicy koncza prace");
 }
@@ -202,10 +231,10 @@ void czekaj_na_procesy(void)
         if (WIFEXITED(status) && WEXITSTATUS(status) != 0) {
             sprintf(tekst, "Dyrektor: proces %d zakonczyl sie z kodem %d", pid, WEXITSTATUS(status));
             zapisz_log(tekst);
-            // bez biletomatu lub pracownika klienci czekaliby bez konca
-            if (nr < PIERWSZY_KLIENT)
-                zatrzymaj_procesy();
         }
+        // bez biletomatu lub pracownika klienci czekaliby bez konca
+        if (status != 0 && nr < PIERWSZY_KLIENT)
+            zatrzymaj_procesy();
         if (nr >= PIERWSZY_KLIENT && ilu_klientow() == 0) {
             if (status == 0 && !przerwano)
                 czekaj_do_zamkniecia();
@@ -275,8 +304,8 @@ int main(int argc, char *argv[])
         usun_ipc();
         exit(1);
     }
-    sprintf(tekst, "Dyrektor: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d",
-            par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
+    sprintf(tekst, "Dyrektor %d: N=%d K=%d L1=%d L2=%d L3=%d, bank czynny %d-%d",
+            getpid(), par.N, par.K, par.L1, par.L2, par.L3, par.Tp, par.Tk);
     zapisz_log(tekst);
     zapisz_log("Dyrektor: struktury IPC utworzone");
 

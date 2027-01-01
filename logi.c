@@ -66,10 +66,11 @@ void zapisz_log(char *tekst)
     dopisz_do_pliku(PLIK_LOGOW, wiersz);
 }
 
-void zapisz_raport(char *tekst)
+void zapisz_raport(struct komunikat *kom)
 {
     char wiersz[200];
 
-    snprintf(wiersz, sizeof(wiersz), "%s\n", tekst);
+    sprintf(wiersz, "%d - skierowanie do %s - wystawil %s\n", kom->pid_klienta,
+            nazwy[kom->stanowisko], kom->wystawil == -1 ? "Biletomat" : nazwy[kom->wystawil]);
     dopisz_do_pliku(PLIK_RAPORTU, wiersz);
 }

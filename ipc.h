@@ -20,6 +20,7 @@ void utworz_semafory(int N);
 void usun_semafory(void);
 void opusc(int nr);
 void podnies(int nr);
+void zmien_semafor(int nr, int zmiana);
 
 struct stan_banku *utworz_pamiec(void);
 void odlacz_pamiec(struct stan_banku *bank);
@@ -28,6 +29,7 @@ void usun_pamiec(void);
 void utworz_kolejki(void);
 void usun_kolejki(void);
 void wyslij(int nr, struct komunikat *kom);
+int sprobuj_odebrac(int nr, long typ, struct komunikat *kom, int flagi);
 void odbierz(int nr, long typ, struct komunikat *kom);
 
 struct stan_banku *dolacz_ipc(void);

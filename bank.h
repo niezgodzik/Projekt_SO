@@ -28,6 +28,7 @@ struct stan_banku {
     struct parametry par;
     time_t zamkniecie;          // chwila, w ktorej mija godzina Tk
     int zostalo[ILE_STANOWISK]; // ile osob moze jeszcze przyjac stanowisko, -1 - bez limitu
+    int pracuje[ILE_STANOWISK]; // ilu pracownikow jest na stanowisku
     int w_budynku;
     int kolejka_automatu[2];    // liczba osob w kolejce do automatu
     int automat_czynny[2];
@@ -40,6 +41,8 @@ struct komunikat {
     int stanowisko;
     int nr_biletu;
     int urzednik;       // do kogo klient wroci po oplacie w kasie, -1 - do nikogo
+    int wystawil;       // stanowisko, ktore dalo bilet, -1 - biletomat
+    int vip;
 };
 
 #endif
