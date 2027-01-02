@@ -28,6 +28,7 @@ struct stan_banku *bank;
 pid_t procesy[ILE_PROCESOW];
 volatile sig_atomic_t ile_procesow = 0;
 volatile sig_atomic_t przerwano = 0;
+volatile sig_atomic_t ewakuacja = 0;
 
 void uzycie_i_koniec(void)
 {
@@ -168,6 +169,23 @@ void obsluga_sigusr1(int sig)
     errno = stary_errno;
 }
 
+// sygnal 2: bank od razu sie zamyka, a wszyscy klienci wychodza
+void obsluga_sigusr2(int sig)
+{
+    int stary_errno = errno;
+    int i;
+
+    (void)sig;
+    ewakuacja = 1;
+    if (bank != NULL)
+        bank->zamkniecie = time(NULL);
+    for (i = PIERWSZY_KLIENT; i < ile_procesow; i++) {
+        if (procesy[i] != 0 && kill(procesy[i], SIGUSR2) == -1)
+            perror("kill");
+    }
+    errno = stary_errno;
+}
+
 void ustaw_sygnaly(void)
 {
     struct sigaction sa;
@@ -178,6 +196,9 @@ void ustaw_sygnaly(void)
         blad_systemowy("sigaction");
     sa.sa_handler = obsluga_sigusr1;
     if (sigaction(SIGUSR1, &sa, NULL) == -1)
+        blad_systemowy("sigaction");
+    sa.sa_handler = obsluga_sigusr2;
+    if (sigaction(SIGUSR2, &sa, NULL) == -1)
         blad_systemowy("sigaction");
 }
 
@@ -282,7 +303,7 @@ void uruchom_procesy(void)
         sprintf(argument, "%d", stanowiska[i]);
         uruchom("./pracownik", argument);
     }
-    for (i = 0; i < ILE_KLIENTOW && !przerwano; i++)
+    for (i = 0; i < ILE_KLIENTOW && !przerwano && !ewakuacja; i++)
         uruchom("./klient", NULL);
 }
 
@@ -310,7 +331,11 @@ int main(int argc, char *argv[])
     zapisz_log("Dyrektor: struktury IPC utworzone");
 
     uruchom_procesy();
+    if (ilu_klientow() == 0)
+        zatrzymaj_procesy();
     czekaj_na_procesy();
+    if (ewakuacja)
+        zapisz_log("Dyrektor: po sygnale 2 klienci opuscili bank");
     if (przerwano)
         zapisz_log("Dyrektor: symulacja przerwana");
 

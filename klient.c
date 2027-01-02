@@ -2,7 +2,9 @@
 
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <errno.h>
+#include <signal.h>
 #include <time.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -10,12 +12,32 @@
 #include "bank.h"
 #include "ipc.h"
 #include "logi.h"
+#include "bledy.h"
 
 #define PROMIL_VIP 5
 
 struct stan_banku *bank;
 int stanowisko;
 int vip;
+volatile sig_atomic_t ewakuacja = 0;
+
+// alarm ponawia przerwanie tak samo jak u pracownika
+void obsluga_sygnalu(int sig)
+{
+    (void)sig;
+    ewakuacja = 1;
+    alarm(1);
+}
+
+void ustaw_sygnaly(void)
+{
+    struct sigaction sa;
+
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_handler = obsluga_sygnalu;
+    if (sigaction(SIGUSR2, &sa, NULL) == -1 || sigaction(SIGALRM, &sa, NULL) == -1)
+        blad_systemowy("sigaction");
+}
 
 // zwraca 0 gdy klient wszedl, -1 gdy go nie wpuszczono
 int wejdz_do_banku(int wiek, int ile_osob)
@@ -54,7 +76,8 @@ void wyjdz_z_banku(int ile_osob)
 
     opusc(SEM_PAMIEC);
     bank->w_budynku -= ile_osob;
-    sprintf(tekst, "Klient %d: wychodzi, w budynku %d", getpid(), bank->w_budynku);
+    sprintf(tekst, "Klient %d: wychodzi%s, w budynku %d", getpid(),
+            ewakuacja ? " na sygnal 2" : "", bank->w_budynku);
     zapisz_log(tekst);
     podnies(SEM_PAMIEC);
 
@@ -101,6 +124,16 @@ int wybierz_automat(void)
     return nr;
 }
 
+// zwraca 0 gdy przyszla odpowiedz, -1 gdy trzeba opuscic bank
+int czekaj_na_odpowiedz(struct komunikat *kom)
+{
+    while (!ewakuacja) {
+        if (sprobuj_odebrac(KOL_ODPOWIEDZI, getpid(), kom, 0) == 0)
+            return 0;
+    }
+    return -1;
+}
+
 int pobierz_bilet(void)
 {
     struct komunikat kom;
@@ -113,7 +146,8 @@ int pobierz_bilet(void)
     kom.wystawil = -1;
     kom.vip = vip;
     wyslij(KOL_PROSBY, &kom);
-    odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+    if (czekaj_na_odpowiedz(&kom) == -1)
+        return 0;
 
     return kom.nr_biletu;
 }
@@ -148,7 +182,8 @@ void czekaj_na_obsluge(void)
     struct komunikat kom;
     char tekst[100];
 
-    odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+    if (czekaj_na_odpowiedz(&kom) == -1)
+        return;
     while (kom.nr_biletu != 0 || (kom.stanowisko == KASA && kom.urzednik != -1)) {
         if (kom.nr_biletu != 0) {
             sprintf(tekst, "Klient %d: idzie ze skierowaniem do %s, bilet nr %d",
@@ -157,7 +192,8 @@ void czekaj_na_obsluge(void)
         } else if (wroc_do_urzednika(&kom) == -1) {
             return;
         }
-        odbierz(KOL_ODPOWIEDZI, getpid(), &kom);
+        if (czekaj_na_odpowiedz(&kom) == -1)
+            return;
     }
 }
 
@@ -188,6 +224,11 @@ void *opiekun(void *arg)
 void zalatw_z_opiekunem(void)
 {
     pthread_t watek;
+    sigset_t sygnaly;
+
+    sigemptyset(&sygnaly);
+    sigaddset(&sygnaly, SIGUSR2);
+    sigaddset(&sygnaly, SIGALRM);
 
     // funkcje pthread nie ustawiaja errno, tylko zwracaja kod bledu
     errno = pthread_create(&watek, NULL, opiekun, NULL);
@@ -195,9 +236,17 @@ void zalatw_z_opiekunem(void)
         perror("pthread_create");
         return;
     }
+
+    // sygnal ma przerwac czekanie opiekuna, a nie pthread_join
+    errno = pthread_sigmask(SIG_BLOCK, &sygnaly, NULL);
+    if (errno != 0)
+        perror("pthread_sigmask");
     errno = pthread_join(watek, NULL);
     if (errno != 0)
         perror("pthread_join");
+    errno = pthread_sigmask(SIG_UNBLOCK, &sygnaly, NULL);
+    if (errno != 0)
+        perror("pthread_sigmask");
 }
 
 int main()
@@ -207,6 +256,7 @@ int main()
     int dzien;
     char tekst[100];
 
+    ustaw_sygnaly();
     srand(time(NULL) + getpid());
     stanowisko = wylosuj_stanowisko();
     vip = rand() % 1000 < PROMIL_VIP;
@@ -216,7 +266,12 @@ int main()
     bank = dolacz_ipc();
     // o godzine dluzej niz bank jest czynny, wiec czesc klientow przyjdzie po zamknieciu
     dzien = (bank->par.Tk - bank->par.Tp + 1) * SEKUND_NA_GODZINE;
-    sleep(rand() % dzien);
+    if (time(NULL) < bank->zamkniecie)
+        sleep(rand() % dzien);
+    if (ewakuacja) {
+        odlacz_pamiec(bank);
+        return 0;
+    }
 
     sprintf(tekst, "Klient %d: przychodzi, cel: %s, wiek %d%s%s", getpid(), nazwy[stanowisko],
             wiek, wiek < 18 ? " (z opiekunem)" : "", vip ? ", VIP" : "");
